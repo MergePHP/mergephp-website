@@ -1,0 +1,104 @@
+name: Post to LinkedIn
+description: Publishes a text or image post to LinkedIn without ever printing the access token, upload URL or LinkedIn's response
+
+inputs:
+    access-token:
+        description: 'The LinkedIn OAuth access token (a secret)'
+        required: true
+    author-urn:
+        description: 'The URN of the post author (a secret)'
+        required: true
+    message:
+        description: 'The text of the post'
+        required: true
+    image:
+        description: 'Optional path to a JPG, PNG or GIF file to include in the post'
+        required: false
+        default: ''
+
+outputs:
+    url:
+        description: 'URL of the published post'
+        value: ${{ steps.publish.outputs.url }}
+
+runs:
+    using: composite
+    steps:
+        -   name: Publish post
+            id: publish
+            shell: bash
+            env:
+                ACCESS_TOKEN: ${{ inputs.access-token }}
+                AUTHOR_URN: ${{ inputs.author-urn }}
+                MESSAGE: ${{ inputs.message }}
+                IMAGE: ${{ inputs.image }}
+                # LinkedIn retires each version about a year after releasing it
+                LINKEDIN_VERSION: '202611'
+            run: |
+                work=$(mktemp -d)
+                trap 'rm -rf "$work"' EXIT
+
+                fail() {
+                    echo "::error::LinkedIn $1 failed (HTTP ${status:-unknown})"
+                    exit 1
+                }
+
+                # The URL and token go through stdin so they never appear in the process list
+                request() {
+                    local url=$1
+                    shift
+                    status=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\n' "$url" "$ACCESS_TOKEN" | curl \
+                        --silent \
+                        --output "$work/body" \
+                        --dump-header "$work/headers" \
+                        --write-out '%{http_code}' \
+                        --config - \
+                        "$@" || true)
+                }
+
+                api() {
+                    local path=$1 payload=$2
+                    request "https://api.linkedin.com/rest/${path}" \
+                        -H "Content-Type: application/json" \
+                        -H "Linkedin-Version: ${LINKEDIN_VERSION}" \
+                        -H "X-Restli-Protocol-Version: 2.0.0" \
+                        -d "$payload"
+                }
+
+                image_urn=""
+                if [ -n "$IMAGE" ]; then
+                    api "images?action=initializeUpload" \
+                        "$(jq -nc --arg owner "$AUTHOR_URN" '{initializeUploadRequest: {owner: $owner}}')"
+                    [ "$status" = 200 ] || fail "image upload initialization"
+                    upload_url=$(jq -r '.value.uploadUrl // empty' "$work/body")
+                    image_urn=$(jq -r '.value.image // empty' "$work/body")
+                    [[ -n "$upload_url" && -n "$image_urn" ]] || fail "image upload initialization"
+
+                    request "$upload_url" --upload-file "$IMAGE"
+                    [[ "$status" =~ ^20[01]$ ]] || fail "image upload"
+                fi
+
+                # Unescaped reserved characters make LinkedIn truncate or reject the text. "#" is left alone so
+                # that hashtags still work.
+                commentary=$(sed 's/[\\|{}@<>*_~()]/\\&/g; s/\[/\\[/g; s/\]/\\]/g' <<< "$MESSAGE")
+
+                api posts "$(jq -nc --arg author "$AUTHOR_URN" --arg commentary "$commentary" --arg image "$image_urn" '{
+                    author: $author,
+                    commentary: $commentary,
+                    visibility: "PUBLIC",
+                    distribution: {
+                        feedDistribution: "MAIN_FEED",
+                        targetEntities: [],
+                        thirdPartyDistributionChannels: []
+                    },
+                    lifecycleState: "PUBLISHED",
+                    isReshareDisabledByAuthor: false
+                } + (if $image != "" then {content: {media: {id: $image}}} else {} end)')"
+                [ "$status" = 201 ] || fail "post"
+
+                post_id=$(tr -d '\r' < "$work/headers" | sed -n 's/^x-restli-id: *//Ip')
+                if [ -n "$post_id" ]; then
+                    url="https://www.linkedin.com/feed/update/${post_id}"
+                    echo "Post published: ${url}"
+                    echo "url=${url}" >> "$GITHUB_OUTPUT"
+                fi

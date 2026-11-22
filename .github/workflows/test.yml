@@ -29,3 +29,6 @@ jobs:
 
             -   name: Smoke test
                 run: composer build
+
+            -   name: Test social post preparation
+                run: bash .github/scripts/prepare-meetup-post.test.sh

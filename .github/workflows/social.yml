@@ -1,0 +1,179 @@
+name: Post next meetup on socials
+
+on:
+    schedule:
+        # 7 days out: the script keeps only the first Thursday of the month, since cron cannot combine a
+        # day-of-month range with a weekday
+        - cron: "0 20 * * THU"
+          timezone: "America/New_York"
+        # 24 hours out
+        - cron: "0 20 * * WED"
+          timezone: "America/New_York"
+        # Starting now: 15 minutes early, then the posting workflow waits until 8pm
+        - cron: "45 19 * * THU"
+          timezone: "America/New_York"
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build
+        runs-on: ubuntu-latest
+        env:
+            STAGE: >-
+                ${{ github.event.schedule == '0 20 * * THU' && 'week'
+                || github.event.schedule == '0 20 * * WED' && 'day'
+                || 'now' }}
+        outputs:
+            meetup-title: ${{ steps.next-meetup.outputs.title }}
+            meetup-image: ${{ steps.next-meetup.outputs.image }}
+            meetup-message: ${{ steps.next-meetup.outputs.message }}
+            post-at: ${{ github.event.schedule == '45 19 * * THU' && '20:00' || '' }}
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+                with:
+                    fetch-depth: 0
+
+            -   name: Setup PHP
+                uses: shivammathur/setup-php@v2
+                with:
+                    php-version: '8.5'
+
+            -   name: Install PHP dependencies
+                run: composer install
+
+            -   name: Build site
+                run: composer build
+
+            -   name: Prepare the meetup post
+                id: next-meetup
+                run: bash .github/scripts/prepare-meetup-post.sh
+
+            -   name: Alert if no meetups found
+                if: steps.next-meetup.outputs.no_meetup == 'true'
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: '{"content": "No meetup this month; no socials to blast"}'
+
+            -   name: Build missing YouTube link notice
+                id: link-notice
+                if: steps.next-meetup.outputs.edit_url != ''
+                continue-on-error: true
+                env:
+                    MEETUP_TITLE: ${{ steps.next-meetup.outputs.title }}
+                    EDIT_URL: ${{ steps.next-meetup.outputs.edit_url }}
+                run: |
+                    content="No YouTube link yet for tomorrow's meetup, ${MEETUP_TITLE}: ${EDIT_URL}"
+                    payload=$(jq -nc --arg content "$content" '{content: $content}')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Alert if the YouTube link is missing
+                if: steps.link-notice.outputs.payload != ''
+                continue-on-error: true
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.link-notice.outputs.payload }}
+
+    post:
+        name: Post
+        needs: build
+        if: needs.build.outputs.meetup-title != ''
+        uses: ./.github/workflows/_post-to-social.yml
+        with:
+            message: ${{ needs.build.outputs.meetup-message }}
+            image_url: ${{ needs.build.outputs.meetup-image }}
+            post_at: ${{ needs.build.outputs.post-at }}
+        secrets: inherit
+
+    log-urls:
+        needs: post
+        if: always() && needs.post.result != 'skipped'
+        runs-on: ubuntu-latest
+        steps:
+            -   name: Log post URLs
+                env:
+                    MASTODON_URL: ${{ needs.post.outputs.mastodon_url }}
+                    LINKEDIN_URL: ${{ needs.post.outputs.linkedin_url }}
+                    TWITTER_URL: ${{ needs.post.outputs.twitter_url }}
+                run: |
+                    echo "::notice title=Mastodon::${MASTODON_URL}"
+                    echo "::notice title=LinkedIn::${LINKEDIN_URL}"
+                    echo "::notice title=Twitter::${TWITTER_URL}"
+
+    discord-failure:
+        name: Report failures
+        needs: [ build, post ]
+        if: >-
+            always()
+            && needs.post.result != 'skipped'
+            && (
+                needs.post.result != 'success'
+                || needs.post.outputs.mastodon_outcome != 'success'
+                || needs.post.outputs.linkedin_outcome != 'success'
+                || needs.post.outputs.twitter_outcome != 'success'
+                || needs.post.outputs.discord_outcome != 'success'
+            )
+        runs-on: ubuntu-latest
+        steps:
+            -   name: Checkout actions
+                uses: actions/checkout@v7
+                with:
+                    sparse-checkout: .github/actions
+
+            -   name: Build failure notification
+                id: notification
+                env:
+                    MEETUP_TITLE: ${{ needs.build.outputs.meetup-title }}
+                    MEETUP_IMAGE: ${{ needs.build.outputs.meetup-image }}
+                    MASTODON: ${{ needs.post.outputs.mastodon_outcome }}
+                    LINKEDIN: ${{ needs.post.outputs.linkedin_outcome }}
+                    TWITTER: ${{ needs.post.outputs.twitter_outcome }}
+                    DISCORD: ${{ needs.post.outputs.discord_outcome }}
+                    RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                run: |
+                    payload=$(jq -nc \
+                        --arg title "$MEETUP_TITLE" \
+                        --arg image "$MEETUP_IMAGE" \
+                        --arg mastodon "$MASTODON" \
+                        --arg linkedin "$LINKEDIN" \
+                        --arg twitter "$TWITTER" \
+                        --arg discord "$DISCORD" \
+                        --arg runUrl "$RUN_URL" \
+                        'def mark($outcome): if $outcome == "success" then "✅" else "❌" end;
+                        {
+                            flags: 32768,
+                            components: [{
+                                type: 17,
+                                components: [
+                                    {type: 10, content: $title},
+                                    {type: 12, items: [{media: {url: $image}}]},
+                                    {type: 10, content: (
+                                        [
+                                            "\(mark($mastodon)) Mastodon",
+                                            "\(mark($linkedin)) LinkedIn",
+                                            "\(mark($twitter)) Twitter",
+                                            "\(mark($discord)) phpc.social Discord"
+                                        ] | join("\n")
+                                    )},
+                                    {type: 1, components: [{
+                                        type: 2,
+                                        style: 5,
+                                        label: "View workflow",
+                                        emoji: {name: "🔗", animated: false},
+                                        url: $runUrl,
+                                        action_set_id: "857567435"
+                                    }]}
+                                ]
+                            }]
+                        }')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Send failure Discord notification
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.notification.outputs.payload }}
