@@ -45,4 +45,9 @@ class Meetup20261210EffortlessSoftwareDevelopment extends AbstractMeetup
 		maintainable code. Anna mostly works with legacy apps that have millions of lines of code.
 		END;
 	}
+
+	public function getYouTubeLink(): ?string
+	{
+		return 'https://www.youtube.com/watch?v=Zx5AYrDC-4A';
+	}
 }
