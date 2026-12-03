@@ -14,6 +14,9 @@ on:
             - .dockerignore
             - .github/workflows/docker.yml
 
+permissions:
+    contents: read
+
 jobs:
     docker:
         runs-on: ubuntu-latest
@@ -48,7 +51,7 @@ jobs:
                 run: docker compose up -d app
 
             -   name: Smoke test website
-                run: curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://localhost:8000/
+                run: curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8000/
 
             -   name: Show Docker logs on failure
                 if: failure()
