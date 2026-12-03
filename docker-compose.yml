@@ -2,6 +2,8 @@ name: mergephp-website
 
 services:
   app:
+    image: mergephp-website
+    pull_policy: build
     build:
       context: .
       dockerfile: Dockerfile
