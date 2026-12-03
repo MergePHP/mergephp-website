@@ -54,6 +54,27 @@ jobs:
                 if: failure()
                 run: docker compose logs app
 
+            # Scheduled runs aren't attached to a PR, so nobody sees a failure
+            # unless we tell them. PR failures already show on the PR.
+            -   name: Build weekly failure notice
+                id: failure-notice
+                if: failure() && github.event_name == 'schedule'
+                continue-on-error: true
+                env:
+                    RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                run: |
+                    content="The weekly Docker build failed. An upstream change (the composer:2 image or apt packages) may have broken the Dockerfile: ${RUN_URL}"
+                    payload=$(jq -nc --arg content "$content" '{content: $content}')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Alert admins if the weekly build fails
+                if: failure() && steps.failure-notice.outputs.payload != ''
+                continue-on-error: true
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.failure-notice.outputs.payload }}
+
             -   name: Stop containers
                 if: always()
                 run: docker compose down --volumes --remove-orphans
