@@ -1,9 +1,10 @@
 .PHONY: build install generate build-site serve watch test lint fix-lint coverage bash help
 
-IMAGE_NAME = mergephp-website
-CONTAINER_NAME = mergephp-website-container
+# All targets go through docker-compose.yml, so local dev and CI share one
+# definition of the image, mounts, and ports.
+COMPOSE = docker compose
+RUN = $(COMPOSE) run --rm app
 HOST_PORT = 8000
-CONTAINER_PORT = 8000
 ARGS ?=
 
 # Default target
@@ -25,44 +26,44 @@ help:
 
 # Build the Docker image
 build:
-	docker build -t $(IMAGE_NAME) .
+	$(COMPOSE) build
 
 # Install dependencies
 install: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer install
+	$(RUN) composer install
 
 # Generate a new meetup
 generate: build
-	docker run --rm -it -v $(PWD):/var/www/html $(IMAGE_NAME) composer generate
+	$(RUN) composer generate
 
 # Build the static site
 build-site: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer build $(ARGS)
+	$(RUN) composer build $(ARGS)
 
 # Serve the site
 serve: build
-	docker run --rm -p $(HOST_PORT):$(CONTAINER_PORT) -v $(PWD):/var/www/html --name $(CONTAINER_NAME) $(IMAGE_NAME) php -S 0.0.0.0:$(CONTAINER_PORT) -t dist/
+	$(COMPOSE) run --rm --service-ports app
 
 # Watch changes, build, and serve the site
 watch: build
-	docker run --rm -it -p $(HOST_PORT):$(CONTAINER_PORT) -v $(PWD):/var/www/html --name $(CONTAINER_NAME) $(IMAGE_NAME) php console.php watch --host=0.0.0.0 $(ARGS)
+	$(COMPOSE) run --rm --service-ports app php console.php watch --host=0.0.0.0 $(ARGS)
 
 # Run tests
 test: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer test
+	$(RUN) composer test
 
 # Run lint check
 lint: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer lint
+	$(RUN) composer lint
 
 # Fix lint errors
 fix-lint: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer fix-lint-errors
+	$(RUN) composer fix-lint-errors
 
 # Generate code coverage
 coverage: build
-	docker run --rm -v $(PWD):/var/www/html $(IMAGE_NAME) composer coverage
+	$(RUN) composer coverage
 
 # Open a bash shell in the container
 bash: build
-	docker run --rm -it -v $(PWD):/var/www/html $(IMAGE_NAME) bash
+	$(RUN) bash

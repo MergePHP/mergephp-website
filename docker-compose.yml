@@ -1,6 +1,7 @@
+name: mergephp-website
+
 services:
   app:
-    image: mergephp-website-app:ci
     build:
       context: .
       dockerfile: Dockerfile
