@@ -7,18 +7,21 @@ namespace MergePHP\Website\Builder;
 use DateTimeImmutable;
 use FilesystemIterator;
 use Lcobucci\Clock\SystemClock;
+use MergePHP\Website\Builder\Processor\ApiProcessor;
 use MergePHP\Website\Builder\Processor\ArchiveProcessor;
 use MergePHP\Website\Builder\Processor\GroupsPageProcessor;
 use MergePHP\Website\Builder\Processor\ICalProcessor;
 use MergePHP\Website\Builder\Processor\ImageLinkProcessor;
 use MergePHP\Website\Builder\Processor\MeetupProcessor;
 use MergePHP\Website\Builder\Processor\HomepageProcessor;
+use MergePHP\Website\Builder\Processor\PhpCTvLinkProcessor;
 use MergePHP\Website\Builder\Processor\YouTubeLinkProcessor;
 use MergePHP\Website\Builder\Processor\PageNotFoundProcessor;
 use MergePHP\Website\Builder\Processor\RSSFeedProcessor;
 use MergePHP\Website\Builder\Processor\SitemapProcessor;
 use MergePHP\Website\Builder\Processor\StaticFileProcessor;
 use MergePHP\Website\Groups;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -47,7 +50,8 @@ class SiteBuilderService
 
 	public function build(): void
 	{
-		$collection = self::generateMeetupCollection();
+		$clock = SystemClock::fromUTC();
+		$collection = self::generateMeetupCollection($clock);
 		$this->logger->debug("Loaded {$collection->count()} meetups");
 
 		// Build to a temporary directory, then swap atomically
@@ -58,9 +62,7 @@ class SiteBuilderService
 		$this->setUpBuildDir($buildDir);
 		$this->wipeDirectory($buildDir);
 
-		$twigData = self::generateCommonTwigVars();
-
-		$clock = SystemClock::fromUTC();
+		$twigData = self::generateCommonTwigVars($collection);
 
 		(new StaticFileProcessor($this->logger, $buildDir, self::APP_ROOT . '/public'))->run();
 		(new HomepageProcessor($this->logger, $buildDir, $collection, $this->twig, $twigData))->run();
@@ -73,6 +75,8 @@ class SiteBuilderService
 		(new RSSFeedProcessor($this->logger, $buildDir, $collection))->run();
 		(new ICalProcessor($this->logger, $buildDir, $collection))->run();
 		(new YouTubeLinkProcessor($this->logger, $buildDir, $collection))->run();
+		(new PhpCTvLinkProcessor($this->logger, $buildDir, $collection))->run();
+		(new ApiProcessor($this->logger, $buildDir, $collection))->run();
 
 		// Atomic swap: move old dist out, move new build in
 		$this->swapDirectories($buildDir, $this->outputDirectory, $oldDir);
@@ -153,9 +157,9 @@ class SiteBuilderService
 		}
 	}
 
-	protected static function generateMeetupCollection(): MeetupCollection
+	protected static function generateMeetupCollection(ClockInterface $clock): MeetupCollection
 	{
-		$meetups = new MeetupCollection();
+		$meetups = new MeetupCollection($clock);
 		foreach (glob(self::APP_ROOT . '/src/Meetup/*.php') as $filename) {
 			$fileInfo = new SplFileInfo($filename);
 			$fileModificationTime = new DateTimeImmutable("@{$fileInfo->getMTime()}");
@@ -167,15 +171,21 @@ class SiteBuilderService
 		return $meetups;
 	}
 
-	protected static function generateCommonTwigVars(): array
+	protected static function generateCommonTwigVars(MeetupCollection $meetups): array
 	{
 		$meetupLocations = [];
 		foreach (Groups::all() as $group) {
 			$meetupLocations[] = $group->name;
 		}
 
+		// The most recent year with a past meetup, used for the "Meetups" link in the site navigation
+		$pastMeetups = $meetups->withOnlyPast();
+		$latestPastMeetup = count($pastMeetups) ? end($pastMeetups) : null;
+		$archiveYear = $latestPastMeetup?->instance->getDateTime()->format('Y') ?? date('Y');
+
 		return [
 			'meetupLocations' => $meetupLocations,
+			'archiveYear' => $archiveYear,
 		];
 	}
 }

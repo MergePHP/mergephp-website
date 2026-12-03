@@ -9,8 +9,8 @@ Prerequisites
 
 This project's dependencies are installed with [composer](https://getcomposer.org/).
 
-You must have PHP 8.5 running on your machine (or be willing to build in a container with 8.5
-installed)
+You must have PHP 8.5.12 or newer (but older than 8.6) running on your machine (or be willing to
+build in a container with 8.5.12 installed)
 
 Installation
 ------------
@@ -76,6 +76,13 @@ Finally, run the tests:
 ```bash
 composer test
 ```
+
+API
+---
+The build also publishes the meetup catalog as JSON files under `/api/v1/meetups/`
+(`all.json`, `upcoming.json`, and `past.json`).  The API is documented with OpenAPI in
+[`public/openapi.yaml`](public/openapi.yaml), which is served from the root of the live site at
+[https://www.mergephp.com/openapi.yaml](https://www.mergephp.com/openapi.yaml).
 
 Directory structure
 -------------------

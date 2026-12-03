@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Builder\Processor;
 
 use DateTimeImmutable;
+use Lcobucci\Clock\SystemClock;
 use MergePHP\Website\AbstractMeetup;
 use MergePHP\Website\Builder\MeetupCollection;
 use MergePHP\Website\Builder\MeetupEntry;
@@ -12,6 +13,7 @@ use MergePHP\Website\Builder\Processor\ImageLinkProcessor;
 use MergePHP\Website\Exception\ImageLinkException;
 use MergePHP\Website\Exception\ImageRatioException;
 use MergePHP\Website\Exception\ImageSizeException;
+use MergePHP\Website\Exception\UnreadableImageException;
 use org\bovigo\vfs\vfsStream;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -31,6 +33,10 @@ class ImageLinkProcessorTest extends TestCase
 				'large.png'  => file_get_contents(self::FIXTURES_DIR . 'large.png'),
 				'small.gif'  => file_get_contents(self::FIXTURES_DIR . 'small.gif'),
 				'square.png' => file_get_contents(self::FIXTURES_DIR . 'square.png'),
+				'ideal.svg'  => file_get_contents(self::FIXTURES_DIR . 'ideal.svg'),
+				'viewbox-only.svg' => file_get_contents(self::FIXTURES_DIR . 'viewbox-only.svg'),
+				'square.svg' => file_get_contents(self::FIXTURES_DIR . 'square.svg'),
+				'broken.svg' => file_get_contents(self::FIXTURES_DIR . 'broken.svg'),
 			],
 		]);
 		parent::setUp();
@@ -126,11 +132,47 @@ class ImageLinkProcessorTest extends TestCase
 		$this->assertInstanceOf(ImageLinkProcessor::class, $processor);
 	}
 
+	public function testItAllowsSvgImagesWithExplicitDimensions(): void
+	{
+		$collection = self::generateMeetupCollection('/images/ideal.svg');
+		$processor = new ImageLinkProcessor(new NullLogger(), 'vfs://root', $collection);
+		$processor->run();
+		$this->assertInstanceOf(ImageLinkProcessor::class, $processor);
+	}
+
+	public function testItThrowsWhenAnSvgImageHasNoExplicitDimensions(): void
+	{
+		// getimagesize() reads width/height attributes only; a viewBox alone is not enough.
+		$collection = self::generateMeetupCollection('/images/viewbox-only.svg');
+		$processor = new ImageLinkProcessor(new NullLogger(), 'vfs://root', $collection);
+		$this->expectException(UnreadableImageException::class);
+		$this->expectExceptionMessageMatches('/^Unable to read \/images\/viewbox-only\.svg \(defined in .+\)$/');
+		$processor->run();
+	}
+
+	public function testItThrowsWhenAnSvgImageIsTheWrongRatio(): void
+	{
+		$collection = self::generateMeetupCollection('/images/square.svg');
+		$processor = new ImageLinkProcessor(new NullLogger(), 'vfs://root', $collection);
+		$this->expectException(ImageRatioException::class);
+		$this->expectExceptionMessageMatches('/^\/images\/square\.svg in .+ is the wrong ratio; must be \d+:\d+$/');
+		$processor->run();
+	}
+
+	public function testItThrowsWhenAnSvgImageCannotBeParsed(): void
+	{
+		$collection = self::generateMeetupCollection('/images/broken.svg');
+		$processor = new ImageLinkProcessor(new NullLogger(), 'vfs://root', $collection);
+		$this->expectException(UnreadableImageException::class);
+		$this->expectExceptionMessageMatches('/^Unable to read \/images\/broken\.svg \(defined in .+\)$/');
+		$processor->run();
+	}
+
 	private function generateMeetupCollection(
 		string $imageLink,
 		?DateTimeImmutable $meetupDateTime = null,
 	): MeetupCollection {
-		$collection = new MeetupCollection();
+		$collection = new MeetupCollection(SystemClock::fromUTC());
 		$collection->append(new MeetupEntry(
 			new class ($imageLink, $meetupDateTime) extends AbstractMeetup {
 				public function __construct(private readonly string $imageLink, private $meetupDateTime = null)

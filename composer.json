@@ -9,12 +9,8 @@
 			"homepage": "https://www.tim-bond.com/"
 		}
 	],
-	"config": {
-		"platform": {
-			"php": "8.5"
-		}
-	},
 	"require": {
+		"php": "~8.5.12",
 		"ext-dom": "*",
 		"ext-mbstring": "*",
 		"ext-readline": "*",
@@ -27,7 +23,8 @@
 		"symfony/console": "^7.4.13",
 		"twig/markdown-extra": "^3.26",
 		"twig/twig": "^3.27.0",
-		"lcobucci/clock": "^3.6"
+		"lcobucci/clock": "^3.6",
+		"psr/clock": "^1.0"
 	},
 	"require-dev": {
 		"mikey179/vfsstream": "^1.6.12",
@@ -44,7 +41,7 @@
 			"Composer\\Config::disableProcessTimeout",
 			"php -S localhost:8000 -t dist/"
 		],
-		"test": "phpunit --colors=always --testdox tests",
+		"test": "phpunit --colors=always --testdox tests --display-phpunit-deprecations --display-deprecations --display-warnings --display-skipped",
 		"watch": [
 			"Composer\\Config::disableProcessTimeout",
 			"php console.php watch"
