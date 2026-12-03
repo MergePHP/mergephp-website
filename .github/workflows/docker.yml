@@ -2,6 +2,10 @@ name: Docker
 
 on:
     workflow_dispatch:
+    # Weekly build to catch upstream breakage (composer:2 image, apt packages)
+    # between PRs that touch Docker files.
+    schedule:
+        -   cron: '17 6 * * 1'
     pull_request:
         branches:
             - main
