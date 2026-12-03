@@ -12,6 +12,7 @@ on:
             - docker-compose.yml
             - docker-entrypoint.sh
             - .dockerignore
+            - Makefile
             - .github/workflows/docker.yml
 
 permissions:
@@ -25,27 +26,19 @@ jobs:
             -   name: Checkout code
                 uses: actions/checkout@v6
 
-            -   name: Set up Docker Buildx
-                uses: docker/setup-buildx-action@v3
-
             -   name: Validate Docker Compose config
                 run: docker compose config --quiet
 
+            # The make targets below are the same ones developers run locally,
+            # and they all go through docker-compose.yml.
             -   name: Build Docker image
-                uses: docker/build-push-action@v6
-                with:
-                    context: .
-                    file: ./Dockerfile
-                    load: true
-                    tags: mergephp-website-app:ci
-                    cache-from: type=gha
-                    cache-to: type=gha,mode=max
+                run: make build
 
             -   name: Install PHP dependencies in container
-                run: docker compose run --rm app composer install --no-interaction --prefer-dist
+                run: make install
 
             -   name: Build website in container
-                run: docker compose run --rm app composer build
+                run: make build-site
 
             -   name: Start container
                 run: docker compose up -d app
