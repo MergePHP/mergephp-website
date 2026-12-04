@@ -7,6 +7,10 @@ on:
                 description: 'The message to post'
                 required: true
                 type: string
+            discord_message:
+                description: 'Optional message for Discord, if it should differ from the other networks'
+                required: false
+                type: string
             image_url:
                 description: 'Optional URL of an image hosted on www.mergephp.com; the matching file in public/images is used'
                 required: false
@@ -159,7 +163,7 @@ jobs:
                 id: discord-payload
                 if: ${{ !cancelled() }}
                 env:
-                    MESSAGE: ${{ inputs.message }}
+                    MESSAGE: ${{ inputs.discord_message || inputs.message }}
                     IMAGE_PATH: ${{ steps.image.outputs.path }}
                 run: |
                     name=""
