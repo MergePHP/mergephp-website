@@ -101,12 +101,17 @@ jobs:
         name: Post
         needs: build
         if: needs.build.outputs.meetup-title != ''
+        # One run at a time, so a second run cannot check for the marker before the first has saved it
+        concurrency:
+            group: social-post
+            cancel-in-progress: false
         uses: ./.github/workflows/_post-to-social.yml
         with:
             message: ${{ needs.build.outputs.meetup-message }}
             image_url: ${{ needs.build.outputs.meetup-image }}
             # 8pm Eastern, not the runner's UTC: the posting workflow reads this as America/New_York
             post_at: "20:00"
+            once_per_day: true
         secrets: inherit
 
     log-urls:
@@ -130,6 +135,7 @@ jobs:
         if: >-
             always()
             && needs.post.result != 'skipped'
+            && needs.post.outputs.already_posted != 'true'
             && (
                 needs.post.result != 'success'
                 || needs.post.outputs.mastodon_outcome != 'success'
