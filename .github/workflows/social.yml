@@ -197,3 +197,29 @@ jobs:
                 with:
                     webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
                     payload: ${{ steps.notification.outputs.payload }}
+
+    alert-not-posted:
+        name: Report a run that failed before posting
+        needs: [ check, wait, build ]
+        if: failure()
+        runs-on: ubuntu-latest
+        steps:
+            -   name: Checkout actions
+                uses: actions/checkout@v7
+                with:
+                    sparse-checkout: .github/actions
+
+            -   name: Build notification
+                id: notification
+                env:
+                    RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                run: |
+                    content="A social post may not have gone out: the run failed before posting. ${RUN_URL}"
+                    payload=$(jq -nc --arg content "$content" '{content: $content}')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Send Discord notification
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.notification.outputs.payload }}
