@@ -57,6 +57,8 @@ jobs:
             -   name: Checkout images and actions
                 uses: actions/checkout@v7
                 with:
+                    # The branch tip, so an image added after a long-running caller started is found
+                    ref: ${{ github.ref_name }}
                     sparse-checkout: |
                         .github/actions
                         public/images
