@@ -1,0 +1,43 @@
+name: Post to Twitter
+description: Publishes a text or image post to Twitter without ever printing the credentials or Twitter's response
+
+inputs:
+    consumer-key:
+        description: 'The app API key (a secret)'
+        required: true
+    consumer-secret:
+        description: 'The app API secret (a secret)'
+        required: true
+    access-token:
+        description: 'The OAuth 1.0a access token (a secret)'
+        required: true
+    access-token-secret:
+        description: 'The OAuth 1.0a access token secret (a secret)'
+        required: true
+    message:
+        description: 'The text of the post'
+        required: true
+    image:
+        description: 'Optional path to a JPG, PNG or GIF file to include in the post'
+        required: false
+        default: ''
+
+outputs:
+    url:
+        description: 'URL of the published post'
+        value: ${{ steps.publish.outputs.url }}
+
+runs:
+    using: composite
+    steps:
+        -   name: Publish post
+            id: publish
+            shell: bash
+            env:
+                CONSUMER_KEY: ${{ inputs.consumer-key }}
+                CONSUMER_SECRET: ${{ inputs.consumer-secret }}
+                ACCESS_TOKEN: ${{ inputs.access-token }}
+                ACCESS_TOKEN_SECRET: ${{ inputs.access-token-secret }}
+                MESSAGE: ${{ inputs.message }}
+                IMAGE: ${{ inputs.image }}
+            run: bash "$GITHUB_ACTION_PATH/post.sh"
