@@ -27,20 +27,18 @@ reset() {
 	rm -rf "$work/api" "$work/src"
 	mkdir -p "$work/api" "$work/src"
 	touch "$work/src/Meetup20261210EffortlessSoftwareDevelopment.php"
-	echo '[]' > "$work/api/upcoming.json"
 	echo '[]' > "$work/api/all.json"
 }
 
-# fixture <upcoming|all> [meetup...]
+# fixture [meetup...]
 fixture() {
-	local file=$1
-	shift
-	printf '%s\n' "$@" | jq -s '.' > "$work/api/${file}.json"
+	printf '%s\n' "$@" | jq -s '.' > "$work/api/all.json"
 }
 
+# run <now>
 run() {
 	: > "$work/output"
-	STAGE=$1 NOW=$2 MEETUPS_DIR="$work/api" MEETUP_SOURCE_DIR="$work/src" GITHUB_OUTPUT="$work/output" \
+	NOW=$1 MEETUPS_DIR="$work/api" MEETUP_SOURCE_DIR="$work/src" GITHUB_OUTPUT="$work/output" \
 		bash "$script" > "$work/log" 2>&1
 	status=$?
 }
@@ -61,105 +59,115 @@ check_run() {
 	check "$1: exit status" 0 "$status"
 }
 
+check_nothing() {
+	check_run "$1"
+	check "$1: no outputs" "" "$(cat "$work/output")"
+	check "$1: says why" "yes" "$(grep -q '^No post today' "$work/log" && echo yes || echo no)"
+}
+
 reset
-fixture upcoming "$(meetup $december)"
-run week 2026-12-03T20:00:00-05:00
-check_run "week text"
-check "week text: message" \
+fixture "$(meetup 2026-11-12T20:00:00-05:00 Old)" "$(meetup $december)"
+run 2026-12-03T19:45:00-05:00
+check_run "7 days"
+check "7 days: message" \
 	"Next week at MergePHP: Effortless Software Development with Anna Filina, Thursday December 10th at 8PM Eastern/5PM Pacific $streams" \
 	"$(output message)"
-check "week text: title" "Effortless Software Development" "$(output title)"
-check "week text: image" "https://www.mergephp.com/images/placeholder.webp" "$(output image)"
-check "week text: no edit_url" "" "$(output edit_url)"
+check "7 days: title" "Effortless Software Development" "$(output title)"
+check "7 days: image" "https://www.mergephp.com/images/placeholder.webp" "$(output image)"
+check "7 days: no edit_url" "" "$(output edit_url)"
 
-run week 2026-12-10T20:00:00-05:00
-check_run "not first Thursday"
-check "not first Thursday: no outputs" "" "$(cat "$work/output")"
-
-reset
-fixture upcoming "$(meetup 2027-02-11T20:00:00-05:00)"
-run week 2027-01-07T20:00:00-05:00
-check_run "only next month"
-check "only next month: outputs" "no_meetup=true" "$(cat "$work/output")"
-
-reset
-fixture upcoming "$(meetup $december)"
-run day 2026-12-09T20:00:00-05:00
-check_run "day text"
-check "day text: message" \
+run 2026-12-09T19:45:00-05:00
+check_run "1 day"
+check "1 day: message" \
 	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific $streams" \
 	"$(output message)"
-check "day text: edit_url" "$edit/Meetup20261210EffortlessSoftwareDevelopment.php" "$(output edit_url)"
+check "1 day: edit_url" "$edit/Meetup20261210EffortlessSoftwareDevelopment.php" "$(output edit_url)"
 
-rm "$work"/src/*
-run day 2026-12-09T20:00:00-05:00
-check_run "day, no file"
-check "day, no file: edit_url" "$tree" "$(output edit_url)"
-
-reset
-fixture upcoming "$(meetup $december 'Effortless Software Development' 'https://www.youtube.com/watch?v=abc')"
-run day 2026-12-09T20:00:00-05:00
-check_run "day with link"
-check "day with link: message" \
-	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific https://www.youtube.com/watch?v=abc" \
-	"$(output message)"
-check "day with link: no edit_url" "" "$(output edit_url)"
-
-run day 2026-12-02T20:00:00-05:00
-check_run "day, wrong week"
-check "day, wrong week: no outputs" "" "$(cat "$work/output")"
-
-reset
-fixture all "$(meetup 2026-11-12T20:00:00-05:00 Old)" "$(meetup $december)"
-run now 2026-12-10T19:45:00-05:00
-check_run "now text"
-check "now text: message" \
+run 2026-12-10T19:45:00-05:00
+check_run "same day"
+check "same day: message" \
 	"Starting now: Effortless Software Development with Anna Filina.  Watch live: $streams" \
 	"$(output message)"
-check "now text: no edit_url" "" "$(output edit_url)"
+check "same day: no edit_url" "" "$(output edit_url)"
 
-run now 2026-12-03T19:45:00-05:00
-check_run "now, other day"
-check "now, other day: no outputs" "" "$(cat "$work/output")"
+for day in 02 04 08 11; do
+	run "2026-12-${day}T19:45:00-05:00"
+	check_nothing "December $day"
+done
+
+# Runs start just after midnight and wait for the evening, so the time of day must not matter
+run 2026-12-10T00:17:00-05:00
+check "early morning run: message" "Starting now" "$(output message | cut -c1-12)"
+run 2026-12-09T11:40:00-05:00
+check "delayed morning run: message" "Tomorrow" "$(output message | cut -c1-8)"
+# 00:45 UTC on the 11th is 7:45pm Eastern on the 10th
+run 2026-12-11T00:45:00Z
+check "UTC clock in the evening: message" "Starting now" "$(output message | cut -c1-12)"
+
+rm "$work"/src/*
+run 2026-12-09T19:45:00-05:00
+check "1 day, no file: edit_url" "$tree" "$(output edit_url)"
 
 reset
-fixture upcoming "$(meetup 2025-10-09T19:00:00-04:00 First)" "$(meetup 2025-10-23T19:00:00-04:00 Second)"
-run day 2025-10-22T20:00:00-04:00
-check_run "two in a month"
+fixture "$(meetup $december 'Effortless Software Development' 'https://www.youtube.com/watch?v=abc')"
+run 2026-12-09T19:45:00-05:00
+check "1 day with link: message" \
+	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific https://www.youtube.com/watch?v=abc" \
+	"$(output message)"
+check "1 day with link: no edit_url" "" "$(output edit_url)"
+
+reset
+fixture "$(meetup 2027-01-05T20:00:00-05:00 Past)" "$(meetup 2027-02-11T20:00:00-05:00)"
+run 2027-01-07T19:45:00-05:00
+check_run "no meetup left this month"
+check "no meetup left this month: outputs" "no_meetup=true" "$(cat "$work/output")"
+run 2027-01-06T19:45:00-05:00
+check_nothing "no meetup, first Wednesday"
+run 2027-01-14T19:45:00-05:00
+check_nothing "no meetup, second Thursday"
+
+reset
+fixture "$(meetup 2026-10-01T20:00:00-04:00)"
+run 2026-09-30T19:45:00-04:00
+check_nothing "meetup tomorrow but next month"
+
+reset
+fixture "$(meetup 2025-10-09T19:00:00-04:00 First)" "$(meetup 2025-10-23T19:00:00-04:00 Second)"
+run 2025-10-22T19:45:00-04:00
 check "two in a month: title" "Second" "$(output title)"
 
 reset
-fixture upcoming "$(meetup 2026-11-12T17:00:00-08:00)"
-run day 2026-11-11T20:00:00-05:00
-check_run "other zone"
+fixture "$(meetup 2026-11-12T17:00:00-08:00)"
+run 2026-11-11T19:45:00-05:00
 check "other zone: message" \
 	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific $streams" \
 	"$(output message)"
 
-for case in 01:1st 02:2nd 03:3rd 11:11th 12:12th 13:13th 21:21st 22:22nd; do
+reset
+fixture "$(meetup 2026-11-08T20:00:00-05:00)"
+run 2026-11-01T19:45:00-05:00
+check "across a clock change: message" "Next week" "$(output message | cut -c1-9)"
+
+for case in 08:8th 11:11th 12:12th 13:13th 21:21st 22:22nd 23:23rd 31:31st; do
 	day=${case%:*}
 	reset
-	fixture upcoming "$(meetup "2026-12-${day}T20:00:00-05:00")"
-	run week 2026-12-01T00:00:00-05:00
+	fixture "$(meetup "2026-12-${day}T20:00:00-05:00")"
+	run "$(printf '2026-12-%02dT19:45:00-05:00' $((10#$day - 7)))"
 	check "ordinal ${case#*:}" "December ${case#*:} at" "$(output message | grep -o 'December [0-9a-z]* at')"
 done
 
 reset
 # shellcheck disable=SC2016
 odd='A "quoted" $HOME `tick`'
-fixture all "$(meetup $december "$odd")"
-run now 2026-12-10T19:45:00-05:00
+fixture "$(meetup $december "$odd")"
+run 2026-12-10T19:45:00-05:00
 check_run "odd title"
 check "odd title: title" "$odd" "$(output title)"
 check "odd title: message" "Starting now: $odd with Anna Filina.  Watch live: $streams" "$(output message)"
 
 reset
-run month 2026-12-03T20:00:00-05:00
-check "bad stage: nonzero exit" 1 "$status"
-
-reset
-echo 'not json' > "$work/api/upcoming.json"
-run day 2026-12-09T20:00:00-05:00
+echo 'not json' > "$work/api/all.json"
+run 2026-12-09T19:45:00-05:00
 check "unreadable JSON: nonzero exit" yes "$([[ $status -ne 0 ]] && echo yes || echo no)"
 
 if [[ $failures -gt 0 ]]; then

@@ -2,61 +2,80 @@ name: Post next meetup on socials
 
 on:
     schedule:
-        # 7 days out: the script keeps only the first Thursday of the month, since cron cannot combine a
-        # day-of-month range with a weekday
-        - cron: "0 20 * * THU"
-          timezone: "America/New_York"
-        # 24 hours out
-        - cron: "0 20 * * WED"
-          timezone: "America/New_York"
-        # Starting now: 15 minutes early, then the posting workflow waits until 8pm
-        - cron: "45 19 * * THU"
+        # GitHub often starts scheduled runs many hours late, so start just after midnight and wait for the evening.
+        # The script posts only when a meetup is 7, 1 or 0 days away
+        - cron: "17 0 * * WED,THU"
           timezone: "America/New_York"
 
 permissions:
     contents: read
 
 jobs:
-    build:
-        name: Build
+    check:
+        name: Check for a post
         runs-on: ubuntu-latest
-        env:
-            STAGE: >-
-                ${{ github.event.schedule == '0 20 * * THU' && 'week'
-                || github.event.schedule == '0 20 * * WED' && 'day'
-                || 'now' }}
         outputs:
-            meetup-title: ${{ steps.next-meetup.outputs.title }}
-            meetup-image: ${{ steps.next-meetup.outputs.image }}
-            meetup-message: ${{ steps.next-meetup.outputs.message }}
-            post-at: ${{ github.event.schedule == '45 19 * * THU' && '20:00' || '' }}
+            has-post: ${{ steps.meetup.outputs.title != '' }}
         steps:
             -   name: Checkout code
                 uses: actions/checkout@v7
                 with:
                     fetch-depth: 0
 
-            -   name: Setup PHP
-                uses: shivammathur/setup-php@v2
-                with:
-                    php-version: '8.5'
-
-            -   name: Install PHP dependencies
-                run: composer install
-
-            -   name: Build site
-                run: composer build
-
             -   name: Prepare the meetup post
-                id: next-meetup
-                run: bash .github/scripts/prepare-meetup-post.sh
+                id: meetup
+                uses: ./.github/actions/prepare-meetup-post
 
             -   name: Alert if no meetups found
-                if: steps.next-meetup.outputs.no_meetup == 'true'
+                if: steps.meetup.outputs.no_meetup == 'true'
                 uses: ./.github/actions/send-discord-message
                 with:
                     webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
                     payload: '{"content": "No meetup this month; no socials to blast"}'
+
+    wait:
+        name: Wait
+        needs: check
+        if: needs.check.outputs.has-post == 'true'
+        runs-on: ubuntu-latest
+        # A job is stopped after 6 hours, so the wait is split into legs that run one after another.  Legs that
+        # are not needed finish at once
+        strategy:
+            max-parallel: 1
+            matrix:
+                leg: [ 1, 2, 3, 4 ]
+        steps:
+            -   name: Sleep until 7:30pm Eastern
+                # Sleeping here because the run starts hours before the posts are due.  This leaves time to build
+                # from the latest meetup data before the posting workflow waits out the rest until 8pm
+                run: |
+                    seconds=$(($(TZ=America/New_York date -d 19:30 +%s) - $(date +%s)))
+                    if ((seconds > 20700)); then
+                        seconds=20700
+                    fi
+                    if ((seconds > 0)); then
+                        sleep "$seconds"
+                    fi
+
+    build:
+        name: Build
+        needs: [ check, wait ]
+        runs-on: ubuntu-latest
+        outputs:
+            meetup-title: ${{ steps.next-meetup.outputs.title }}
+            meetup-image: ${{ steps.next-meetup.outputs.image }}
+            meetup-message: ${{ steps.next-meetup.outputs.message }}
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+                with:
+                    # The branch as it is now, not as it was when the run started, to pick up edits made today
+                    ref: ${{ github.ref_name }}
+                    fetch-depth: 0
+
+            -   name: Prepare the meetup post
+                id: next-meetup
+                uses: ./.github/actions/prepare-meetup-post
 
             -   name: Build missing YouTube link notice
                 id: link-notice
@@ -82,11 +101,17 @@ jobs:
         name: Post
         needs: build
         if: needs.build.outputs.meetup-title != ''
+        # One run at a time, so a second run cannot check for the marker before the first has saved it
+        concurrency:
+            group: social-post
+            cancel-in-progress: false
         uses: ./.github/workflows/_post-to-social.yml
         with:
             message: ${{ needs.build.outputs.meetup-message }}
             image_url: ${{ needs.build.outputs.meetup-image }}
-            post_at: ${{ needs.build.outputs.post-at }}
+            # 8pm Eastern, not the runner's UTC: the posting workflow reads this as America/New_York
+            post_at: "20:00"
+            once_per_day: true
         secrets: inherit
 
     log-urls:
@@ -110,6 +135,7 @@ jobs:
         if: >-
             always()
             && needs.post.result != 'skipped'
+            && needs.post.outputs.already_posted != 'true'
             && (
                 needs.post.result != 'success'
                 || needs.post.outputs.mastodon_outcome != 'success'
@@ -173,6 +199,32 @@ jobs:
                     echo "payload=${payload}" >> "$GITHUB_OUTPUT"
 
             -   name: Send failure Discord notification
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.notification.outputs.payload }}
+
+    alert-not-posted:
+        name: Report a run that failed before posting
+        needs: [ check, wait, build ]
+        if: failure()
+        runs-on: ubuntu-latest
+        steps:
+            -   name: Checkout actions
+                uses: actions/checkout@v7
+                with:
+                    sparse-checkout: .github/actions
+
+            -   name: Build notification
+                id: notification
+                env:
+                    RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                run: |
+                    content="A social post may not have gone out: the run failed before posting. ${RUN_URL}"
+                    payload=$(jq -nc --arg content "$content" '{content: $content}')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Send Discord notification
                 uses: ./.github/actions/send-discord-message
                 with:
                     webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Picks the meetup to announce for a stage and writes the post text to $GITHUB_OUTPUT.
+# Writes the post for a meetup in this month that is 7, 1 or 0 days away to $GITHUB_OUTPUT.
 #
-# STAGE  week (7 days out), day (24 hours out) or now (starting)
-# NOW    optional ISO 8601 time to use instead of the current time
+# NOW  optional ISO 8601 time to use instead of the current time
 set -euo pipefail
 
 meetups_dir=${MEETUPS_DIR:-dist/api/v1/meetups}
@@ -14,41 +13,37 @@ eastern() {
 	TZ=America/New_York date -d "$1" "+$2"
 }
 
-case $STAGE in
-	week)
-		file=upcoming
-		wanted_date=""
-		[[ $(eastern "$now" %-d) -le 7 ]] || exit 0
-		;;
-	day)
-		file=upcoming
-		wanted_date=$(TZ=America/New_York date -d "$(eastern "$now" %F) 12:00 tomorrow" +%F)
-		;;
-	now)
-		file=all
-		wanted_date=$(eastern "$now" %F)
-		;;
-	*)
-		echo "::error::Unknown stage: $STAGE"
-		exit 1
-		;;
-esac
+# UTC midnights are always 24 hours apart, so daylight saving time cannot skew the count
+days_between() {
+	echo $((($(date -u -d "$2" +%s) - $(date -u -d "$1" +%s)) / 86400))
+}
 
-current_month=$(eastern "$now" %Y-%m)
-meetups=$(jq -c '.[]' "$meetups_dir/$file.json")
+today=$(eastern "$now" %F)
+
+meetups=$(jq -c '.[]' "$meetups_dir/all.json")
 meetup=""
+meetups_left=0
 while IFS= read -r candidate; do
 	[[ -n $candidate ]] || continue
 	date_time=$(jq -r '.dateTime' <<< "$candidate")
 	meetup_date=$(eastern "$date_time" %F)
-	if [[ $meetup_date == "$current_month"-* && (-z $wanted_date || $meetup_date == "$wanted_date") ]]; then
-		meetup=$candidate
-		break
-	fi
+	[[ ${meetup_date%-*} == "${today%-*}" ]] || continue
+	days_until=$(days_between "$today" "$meetup_date")
+	((days_until >= 0)) || continue
+	meetups_left=$((meetups_left + 1))
+	echo "Today is $today; the meetup on $meetup_date is $days_until days away"
+	case $days_until in
+		0 | 1 | 7)
+			meetup=$candidate
+			break
+			;;
+	esac
 done <<< "$meetups"
 
 if [[ -z $meetup ]]; then
-	if [[ $STAGE == week ]]; then
+	echo "No post today ($today): no meetup this month is 7, 1 or 0 days away"
+	# Report an empty month once, on its first Thursday
+	if ((meetups_left == 0)) && [[ $(eastern "$now" %u) == 4 ]] && (($(eastern "$now" %-d) <= 7)); then
 		echo "no_meetup=true" >> "$GITHUB_OUTPUT"
 	fi
 	exit 0
@@ -69,15 +64,15 @@ case $day in
 esac
 times="$(eastern "$date_time" %-I%p) Eastern/$(TZ=America/Los_Angeles date -d "$date_time" +%-I%p) Pacific"
 
-case $STAGE in
-	week)
-		message="Next week at MergePHP: $title with $speaker, $(eastern "$date_time" '%A %B') $day$suffix at $times $link"
+case $days_until in
+	0)
+		message="Starting now: $title with $speaker.  Watch live: $link"
 		;;
-	day)
+	1)
 		message="Tomorrow at MergePHP: $title with $speaker at $times $link"
 		;;
-	now)
-		message="Starting now: $title with $speaker.  Watch live: $link"
+	7)
+		message="Next week at MergePHP: $title with $speaker, $(eastern "$date_time" '%A %B') $day$suffix at $times $link"
 		;;
 esac
 
@@ -85,7 +80,7 @@ esac
 	echo "title=$title"
 	echo "image=$image"
 	echo "message=$message"
-	if [[ $STAGE == day && -z $youtube_link ]]; then
+	if ((days_until == 1)) && [[ -z $youtube_link ]]; then
 		matches=("$source_dir/Meetup$(eastern "$date_time" %Y%m%d)"*.php)
 		if [[ -f ${matches[0]} ]]; then
 			echo "edit_url=$repository/edit/main/src/Meetup/${matches[0]##*/}"

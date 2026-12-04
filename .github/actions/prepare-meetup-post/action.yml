@@ -1,0 +1,40 @@
+name: Prepare meetup post
+description: Builds the site from the checked out code and works out what, if anything, to post today
+
+outputs:
+    title:
+        description: 'Title of the meetup to announce; empty when there is nothing to post'
+        value: ${{ steps.next-meetup.outputs.title }}
+    image:
+        description: 'URL of the meetup image'
+        value: ${{ steps.next-meetup.outputs.image }}
+    message:
+        description: 'The post text'
+        value: ${{ steps.next-meetup.outputs.message }}
+    edit_url:
+        description: 'Where to add the YouTube link, set when it is missing a day ahead'
+        value: ${{ steps.next-meetup.outputs.edit_url }}
+    no_meetup:
+        description: '"true" when this month has no meetup to announce'
+        value: ${{ steps.next-meetup.outputs.no_meetup }}
+
+runs:
+    using: composite
+    steps:
+        -   name: Setup PHP
+            uses: shivammathur/setup-php@v2
+            with:
+                php-version: '8.5'
+
+        -   name: Install PHP dependencies
+            shell: bash
+            run: composer install
+
+        -   name: Build site
+            shell: bash
+            run: composer build
+
+        -   name: Prepare the meetup post
+            id: next-meetup
+            shell: bash
+            run: bash .github/scripts/prepare-meetup-post.sh
