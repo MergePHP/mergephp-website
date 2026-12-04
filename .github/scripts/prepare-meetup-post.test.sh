@@ -68,6 +68,9 @@ check "week text: message" \
 check "week text: title" "Effortless Software Development" "$(output title)"
 check "week text: image" "https://www.mergephp.com/images/placeholder.webp" "$(output image)"
 check "week text: no edit_url" "" "$(output edit_url)"
+check "week text: discord_message" \
+	"Next week at MergePHP: **Effortless Software Development** with Anna Filina, <t:1796950800:F> $streams" \
+	"$(output discord_message)"
 
 run week 2026-12-10T20:00:00-05:00
 check_run "not first Thursday"
@@ -87,6 +90,9 @@ check "day text: message" \
 	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific $streams" \
 	"$(output message)"
 check "day text: edit_url" "$edit/Meetup20261210EffortlessSoftwareDevelopment.php" "$(output edit_url)"
+check "day text: discord_message" \
+	"Tomorrow at MergePHP: **Effortless Software Development** with Anna Filina, starting <t:1796950800:R> $streams" \
+	"$(output discord_message)"
 
 rm "$work"/src/*
 run day 2026-12-09T20:00:00-05:00

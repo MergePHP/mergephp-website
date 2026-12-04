@@ -23,6 +23,7 @@ jobs:
             meetup-title: ${{ steps.next-meetup.outputs.title }}
             meetup-image: ${{ steps.next-meetup.outputs.image }}
             meetup-message: ${{ steps.next-meetup.outputs.message }}
+            meetup-discord-message: ${{ steps.next-meetup.outputs.discord_message }}
         steps:
             -   name: Checkout code
                 uses: actions/checkout@v7
@@ -78,6 +79,7 @@ jobs:
         uses: ./.github/workflows/_post-to-social.yml
         with:
             message: ${{ needs.build.outputs.meetup-message }}
+            discord_message: ${{ needs.build.outputs.meetup-discord-message }}
             image_url: ${{ needs.build.outputs.meetup-image }}
         secrets: inherit
 
