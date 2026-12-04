@@ -32,3 +32,6 @@ jobs:
 
             -   name: Test social post preparation
                 run: bash .github/scripts/prepare-meetup-post.test.sh
+
+            -   name: Test posting to Twitter
+                run: bash .github/actions/post-to-twitter/post.test.sh
