@@ -75,6 +75,9 @@ check "7 days: message" \
 check "7 days: title" "Effortless Software Development" "$(output title)"
 check "7 days: image" "https://www.mergephp.com/images/placeholder.webp" "$(output image)"
 check "7 days: no edit_url" "" "$(output edit_url)"
+check "7 days: discord_message" \
+	"Next week at MergePHP: **Effortless Software Development** with Anna Filina, <t:1796950800:F> $streams" \
+	"$(output discord_message)"
 
 run 2026-12-09T19:45:00-05:00
 check_run "1 day"
@@ -82,6 +85,9 @@ check "1 day: message" \
 	"Tomorrow at MergePHP: Effortless Software Development with Anna Filina at 8PM Eastern/5PM Pacific $streams" \
 	"$(output message)"
 check "1 day: edit_url" "$edit/Meetup20261210EffortlessSoftwareDevelopment.php" "$(output edit_url)"
+check "1 day: discord_message" \
+	"Tomorrow at MergePHP: **Effortless Software Development** with Anna Filina, starting <t:1796950800:R> $streams" \
+	"$(output discord_message)"
 
 run 2026-12-10T19:45:00-05:00
 check_run "same day"
@@ -89,6 +95,9 @@ check "same day: message" \
 	"Starting now: Effortless Software Development with Anna Filina.  Watch live: $streams" \
 	"$(output message)"
 check "same day: no edit_url" "" "$(output edit_url)"
+check "same day: discord_message" \
+	"Starting now: **Effortless Software Development** with Anna Filina.  Watch live: $streams" \
+	"$(output discord_message)"
 
 for day in 02 04 08 11; do
 	run "2026-12-${day}T19:45:00-05:00"
