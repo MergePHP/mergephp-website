@@ -15,7 +15,15 @@ on:
                 description: 'Optional Eastern time today (HH:MM) to wait for before posting'
                 required: false
                 type: string
+            once_per_day:
+                description: 'Skip posting if a run with this set has already posted today (Eastern)'
+                required: false
+                type: boolean
+                default: false
         outputs:
+            already_posted:
+                description: 'true when nothing was sent because an earlier run posted today'
+                value: ${{ jobs.post.outputs.already_posted }}
             mastodon_outcome:
                 description: 'Outcome of the Mastodon post'
                 value: ${{ jobs.post.outputs.mastodon_outcome }}
@@ -46,6 +54,7 @@ jobs:
         name: Post
         runs-on: ubuntu-latest
         outputs:
+            already_posted: ${{ steps.posted.outputs.cache-hit }}
             mastodon_outcome: ${{ steps.mastodon.outcome }}
             mastodon_url: ${{ steps.mastodon.outputs.url }}
             linkedin_outcome: ${{ steps.linkedin.outcome }}
@@ -137,9 +146,25 @@ jobs:
                         sleep "$seconds"
                     fi
 
+            # GitHub can start a run a day late, alongside that day's own run.  The marker is a cache entry named
+            # for the date, so only the first of them posts
+            -   name: Name today's marker
+                id: marker
+                if: ${{ !cancelled() }}
+                run: echo "key=social-posted-$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+
+            -   name: Check whether today's post went out
+                id: posted
+                if: ${{ !cancelled() && inputs.once_per_day }}
+                uses: actions/cache/restore@v6
+                with:
+                    path: .social-posted
+                    key: ${{ steps.marker.outputs.key }}
+                    lookup-only: true
+
             -   name: Send toot to Mastodon
                 id: mastodon
-                if: ${{ !cancelled() }}
+                if: ${{ !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
                 # cbrgm/mastodon-github-action v2.2.6, called by image digest: pinning the action to a commit SHA
                 # would not be enough, because its action.yml runs the image by the movable v2 tag. To upgrade,
                 # replace the digest with the new release's, from
@@ -154,7 +179,7 @@ jobs:
 
             -   name: Post to LinkedIn
                 id: linkedin
-                if: ${{ !cancelled() }}
+                if: ${{ !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
                 uses: ./.github/actions/post-to-linkedin
                 with:
                     access-token: ${{ secrets.LINKEDIN_TOKEN }}
@@ -164,7 +189,7 @@ jobs:
 
             -   name: Post to Twitter
                 id: twitter
-                if: ${{ !cancelled() }}
+                if: ${{ !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
                 uses: ./.github/actions/post-to-buffer
                 with:
                     api-key: ${{ secrets.BUFFER_API_KEY }}
@@ -175,7 +200,7 @@ jobs:
 
             -   name: Build Discord payload
                 id: discord-payload
-                if: ${{ !cancelled() }}
+                if: ${{ !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
                 env:
                     MESSAGE: ${{ inputs.message }}
                     IMAGE_PATH: ${{ steps.image.outputs.path }}
@@ -195,9 +220,21 @@ jobs:
 
             -   name: Send Discord message
                 id: discord
-                if: ${{ !cancelled() }}
+                if: ${{ !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
                 uses: ./.github/actions/send-discord-message
                 with:
                     webhook-url: ${{ secrets.DISCORD_PHPC_URL }}
                     payload: ${{ steps.discord-payload.outputs.payload }}
                     file: ${{ steps.image.outputs.path }}
+
+            # Saved even if a network failed, so that a later run cannot repeat the posts that did go out
+            -   name: Write the marker
+                if: ${{ inputs.once_per_day && !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
+                run: date > .social-posted
+
+            -   name: Save the marker
+                if: ${{ inputs.once_per_day && !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
+                uses: actions/cache/save@v6
+                with:
+                    path: .social-posted
+                    key: ${{ steps.marker.outputs.key }}
