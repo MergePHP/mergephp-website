@@ -138,7 +138,6 @@ jobs:
             -   name: Send toot to Mastodon
                 id: mastodon
                 if: ${{ !cancelled() }}
-                continue-on-error: true
                 # cbrgm/mastodon-github-action v2.2.6, called by image digest: pinning the action to a commit SHA
                 # would not be enough, because its action.yml runs the image by the movable v2 tag. To upgrade,
                 # replace the digest with the new release's, from
@@ -154,7 +153,6 @@ jobs:
             -   name: Post to LinkedIn
                 id: linkedin
                 if: ${{ !cancelled() }}
-                continue-on-error: true
                 uses: ./.github/actions/post-to-linkedin
                 with:
                     access-token: ${{ secrets.LINKEDIN_TOKEN }}
@@ -165,7 +163,6 @@ jobs:
             -   name: Post to Twitter
                 id: twitter
                 if: ${{ !cancelled() }}
-                continue-on-error: true
                 uses: ./.github/actions/post-to-twitter
                 with:
                     consumer-key: ${{ secrets.TWITTER_CONSUMER_API_KEY }}
@@ -198,7 +195,6 @@ jobs:
             -   name: Send Discord message
                 id: discord
                 if: ${{ !cancelled() }}
-                continue-on-error: true
                 uses: ./.github/actions/send-discord-message
                 with:
                     webhook-url: ${{ secrets.DISCORD_PHPC_URL }}
