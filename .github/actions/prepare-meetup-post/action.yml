@@ -11,6 +11,9 @@ outputs:
     message:
         description: 'The post text'
         value: ${{ steps.next-meetup.outputs.message }}
+    discord_message:
+        description: 'The post text for Discord'
+        value: ${{ steps.next-meetup.outputs.discord_message }}
     edit_url:
         description: 'Where to add the YouTube link, set when it is missing a day ahead'
         value: ${{ steps.next-meetup.outputs.edit_url }}
