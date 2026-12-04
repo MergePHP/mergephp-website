@@ -2,15 +2,9 @@ name: Post next meetup on socials
 
 on:
     schedule:
-        # 7 days out: the script keeps only the first Thursday of the month, since cron cannot combine a
-        # day-of-month range with a weekday
-        - cron: "0 20 * * THU"
-          timezone: "America/New_York"
-        # 24 hours out
-        - cron: "0 20 * * WED"
-          timezone: "America/New_York"
-        # Starting now: 15 minutes early, then the posting workflow waits until 8pm
-        - cron: "45 19 * * THU"
+        # 15 minutes early, then the posting workflow waits until 8pm.  The script posts only when a meetup
+        # is 7, 1 or 0 days away
+        - cron: "45 19 * * WED,THU"
           timezone: "America/New_York"
 
 permissions:
@@ -20,16 +14,10 @@ jobs:
     build:
         name: Build
         runs-on: ubuntu-latest
-        env:
-            STAGE: >-
-                ${{ github.event.schedule == '0 20 * * THU' && 'week'
-                || github.event.schedule == '0 20 * * WED' && 'day'
-                || 'now' }}
         outputs:
             meetup-title: ${{ steps.next-meetup.outputs.title }}
             meetup-image: ${{ steps.next-meetup.outputs.image }}
             meetup-message: ${{ steps.next-meetup.outputs.message }}
-            post-at: ${{ github.event.schedule == '45 19 * * THU' && '20:00' || '' }}
         steps:
             -   name: Checkout code
                 uses: actions/checkout@v7
@@ -86,7 +74,8 @@ jobs:
         with:
             message: ${{ needs.build.outputs.meetup-message }}
             image_url: ${{ needs.build.outputs.meetup-image }}
-            post_at: ${{ needs.build.outputs.post-at }}
+            # 8pm Eastern, not the runner's UTC: the posting workflow reads this as America/New_York
+            post_at: "20:00"
         secrets: inherit
 
     log-urls:
