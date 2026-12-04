@@ -64,15 +64,22 @@ case $day in
 esac
 times="$(eastern "$date_time" %-I%p) Eastern/$(TZ=America/Los_Angeles date -d "$date_time" +%-I%p) Pacific"
 
+# Discord renders <t:...> in each reader's own time zone: F is the full date and time, R is relative
+# https://docs.discord.com/developers/reference#message-formatting-formats
+timestamp=$(date -d "$date_time" +%s)
+
 case $days_until in
 	0)
 		message="Starting now: $title with $speaker.  Watch live: $link"
+		discord_message="Starting now: **$title** with $speaker.  Watch live: $link"
 		;;
 	1)
 		message="Tomorrow at MergePHP: $title with $speaker at $times $link"
+		discord_message="Tomorrow at MergePHP: **$title** with $speaker, starting <t:$timestamp:R> $link"
 		;;
 	7)
 		message="Next week at MergePHP: $title with $speaker, $(eastern "$date_time" '%A %B') $day$suffix at $times $link"
+		discord_message="Next week at MergePHP: **$title** with $speaker, <t:$timestamp:F> $link"
 		;;
 esac
 
@@ -80,6 +87,7 @@ esac
 	echo "title=$title"
 	echo "image=$image"
 	echo "message=$message"
+	echo "discord_message=$discord_message"
 	if ((days_until == 1)) && [[ -z $youtube_link ]]; then
 		matches=("$source_dir/Meetup$(eastern "$date_time" %Y%m%d)"*.php)
 		if [[ -f ${matches[0]} ]]; then
