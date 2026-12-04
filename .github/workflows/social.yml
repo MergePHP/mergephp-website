@@ -2,17 +2,64 @@ name: Post next meetup on socials
 
 on:
     schedule:
-        # 15 minutes early, then the posting workflow waits until 8pm.  The script posts only when a meetup
-        # is 7, 1 or 0 days away
-        - cron: "45 19 * * WED,THU"
+        # GitHub often starts scheduled runs many hours late, so start just after midnight and wait for the evening.
+        # The script posts only when a meetup is 7, 1 or 0 days away
+        - cron: "17 0 * * WED,THU"
           timezone: "America/New_York"
 
 permissions:
     contents: read
 
 jobs:
+    check:
+        name: Check for a post
+        runs-on: ubuntu-latest
+        outputs:
+            has-post: ${{ steps.meetup.outputs.title != '' }}
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+                with:
+                    fetch-depth: 0
+
+            -   name: Prepare the meetup post
+                id: meetup
+                uses: ./.github/actions/prepare-meetup-post
+
+            -   name: Alert if no meetups found
+                if: steps.meetup.outputs.no_meetup == 'true'
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: '{"content": "No meetup this month; no socials to blast"}'
+
+    wait:
+        name: Wait
+        needs: check
+        if: needs.check.outputs.has-post == 'true'
+        runs-on: ubuntu-latest
+        # A job is stopped after 6 hours, so the wait is split into legs that run one after another.  Legs that
+        # are not needed finish at once
+        strategy:
+            max-parallel: 1
+            matrix:
+                leg: [ 1, 2, 3, 4 ]
+        steps:
+            -   name: Sleep until 7:30pm Eastern
+                # Sleeping here because the run starts hours before the posts are due.  This leaves time to build
+                # from the latest meetup data before the posting workflow waits out the rest until 8pm
+                run: |
+                    seconds=$(($(TZ=America/New_York date -d 19:30 +%s) - $(date +%s)))
+                    if ((seconds > 20700)); then
+                        seconds=20700
+                    fi
+                    if ((seconds > 0)); then
+                        sleep "$seconds"
+                    fi
+
     build:
         name: Build
+        needs: [ check, wait ]
         runs-on: ubuntu-latest
         outputs:
             meetup-title: ${{ steps.next-meetup.outputs.title }}
@@ -22,29 +69,13 @@ jobs:
             -   name: Checkout code
                 uses: actions/checkout@v7
                 with:
+                    # The branch as it is now, not as it was when the run started, to pick up edits made today
+                    ref: ${{ github.ref_name }}
                     fetch-depth: 0
-
-            -   name: Setup PHP
-                uses: shivammathur/setup-php@v2
-                with:
-                    php-version: '8.5'
-
-            -   name: Install PHP dependencies
-                run: composer install
-
-            -   name: Build site
-                run: composer build
 
             -   name: Prepare the meetup post
                 id: next-meetup
-                run: bash .github/scripts/prepare-meetup-post.sh
-
-            -   name: Alert if no meetups found
-                if: steps.next-meetup.outputs.no_meetup == 'true'
-                uses: ./.github/actions/send-discord-message
-                with:
-                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
-                    payload: '{"content": "No meetup this month; no socials to blast"}'
+                uses: ./.github/actions/prepare-meetup-post
 
             -   name: Build missing YouTube link notice
                 id: link-notice
