@@ -1,0 +1,55 @@
+name: Check Buffer token expiry
+
+on:
+    workflow_dispatch:
+    # Weekly is often enough to give a month's notice without nagging daily.
+    schedule:
+        -   cron: '0 13 * * 1'
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        name: Check
+        runs-on: ubuntu-latest
+
+        steps:
+            -   name: Checkout actions
+                uses: actions/checkout@v7
+                with:
+                    sparse-checkout: .github/actions
+
+            -   name: Build expiry notice
+                id: expiry
+                env:
+                    # Buffer exposes no token-expiry metadata through its API, and no
+                    # additional scope adds one, so the date is recorded here. Update it
+                    # whenever the key in secrets.BUFFER_API_KEY is rotated.
+                    EXPIRES_ON: '2027-12-05'
+                    WARN_DAYS: '30'
+                run: |
+                    now=$(date +%s)
+                    expires=$(TZ=UTC date -d "$EXPIRES_ON" +%s)
+
+                    if [ "$expires" -le "$now" ]; then
+                        content="The Buffer API key used to post to X expired on ${EXPIRES_ON}. Rotate it and update EXPIRES_ON in .github/workflows/buffer-token-expiry.yml."
+                    else
+                        days=$(( (expires - now + 86399) / 86400 ))
+                        if [ "$days" -le "$WARN_DAYS" ]; then
+                            content="The Buffer API key used to post to X expires on ${EXPIRES_ON}, in ${days} day(s). Rotate it and update EXPIRES_ON in .github/workflows/buffer-token-expiry.yml."
+                        fi
+                    fi
+
+                    if [ -n "${content:-}" ]; then
+                        payload=$(jq -nc --arg content "$content" '{content: $content}')
+                        echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+                    fi
+
+            -   name: Alert admins
+                if: steps.expiry.outputs.payload != ''
+                continue-on-error: true
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.expiry.outputs.payload }}

@@ -1,0 +1,40 @@
+name: Post to Buffer
+description: Publishes a text or image post to a Buffer channel immediately, without ever printing the API key or Buffer's response
+
+inputs:
+    api-key:
+        description: 'The Buffer personal API key (a secret)'
+        required: true
+    channel-id:
+        description: 'The Buffer channel ID to publish to'
+        required: true
+    organization-id:
+        description: 'The Buffer organization ID; required only when an image is attached'
+        required: false
+        default: ''
+    message:
+        description: 'The text of the post'
+        required: true
+    image:
+        description: 'Optional path to an image file to include in the post'
+        required: false
+        default: ''
+
+outputs:
+    url:
+        description: 'URL of the published post'
+        value: ${{ steps.publish.outputs.url }}
+
+runs:
+    using: composite
+    steps:
+        -   name: Publish post
+            id: publish
+            shell: bash
+            env:
+                API_KEY: ${{ inputs.api-key }}
+                CHANNEL_ID: ${{ inputs.channel-id }}
+                ORGANIZATION_ID: ${{ inputs.organization-id }}
+                MESSAGE: ${{ inputs.message }}
+                IMAGE: ${{ inputs.image }}
+            run: bash "$GITHUB_ACTION_PATH/post.sh"

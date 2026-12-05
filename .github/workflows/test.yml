@@ -32,3 +32,6 @@ jobs:
 
             -   name: Test social post preparation
                 run: bash .github/scripts/prepare-meetup-post.test.sh
+
+            -   name: Test posting through Buffer
+                run: bash .github/actions/post-to-buffer/post.test.sh
