@@ -9,5 +9,3 @@ node_modules
 vendor
 .claude/
 .phpactor.json
-buffer_key
-twitter_creds
