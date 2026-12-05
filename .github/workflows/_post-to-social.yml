@@ -51,7 +51,7 @@ jobs:
             linkedin_outcome: ${{ steps.linkedin.outcome }}
             linkedin_url: ${{ steps.linkedin.outputs.url }}
             twitter_outcome: ${{ steps.twitter.outcome }}
-            twitter_url: ${{ steps.twitter-url.outputs.url }}
+            twitter_url: ${{ steps.twitter.outputs.url }}
             discord_outcome: ${{ steps.discord.outcome }}
         steps:
             -   name: Checkout images and actions
@@ -166,26 +166,13 @@ jobs:
                 id: twitter
                 if: ${{ !cancelled() }}
                 continue-on-error: true
-                # Pinned to a commit SHA because tags can be moved to different code, which would then receive our
-                # credentials. To upgrade, use the new release's commit SHA and update the version comment.
-                uses: snow-actions/tweet@de8cc155a0667e5ac0fb88e3869df19aefff361f # v1.4.0
-                env:
-                    CONSUMER_API_KEY: ${{ secrets.TWITTER_CONSUMER_API_KEY }}
-                    CONSUMER_API_SECRET_KEY: ${{ secrets.TWITTER_CONSUMER_API_SECRET }}
-                    ACCESS_TOKEN: ${{ secrets.TWITTER_ACCESS_TOKEN }}
-                    ACCESS_TOKEN_SECRET: ${{ secrets.TWITTER_ACCESS_TOKEN_SECRET }}
+                uses: ./.github/actions/post-to-buffer
                 with:
-                    status: ${{ inputs.message }}
-                    media_paths: ${{ steps.image.outputs.path }}
-
-            -   name: Build Twitter post URL
-                id: twitter-url
-                if: steps.twitter.outcome == 'success'
-                env:
-                    RESPONSE: ${{ steps.twitter.outputs.response }}
-                run: |
-                    id=$(jq -r '.id_str' <<< "$RESPONSE")
-                    echo "url=https://twitter.com/i/status/${id}" >> "$GITHUB_OUTPUT"
+                    api-key: ${{ secrets.BUFFER_API_KEY }}
+                    organization-id: ${{ vars.BUFFER_ORGANIZATION_ID }}
+                    channel-id: ${{ vars.BUFFER_X_CHANNEL_ID }}
+                    message: ${{ inputs.message }}
+                    image: ${{ steps.image.outputs.path }}
 
             -   name: Build Discord payload
                 id: discord-payload

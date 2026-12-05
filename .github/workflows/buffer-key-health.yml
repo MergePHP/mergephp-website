@@ -1,0 +1,60 @@
+name: Check Buffer key rotation
+
+on:
+    workflow_dispatch:
+    # Weekly gives a month's notice before the annual rotation without nagging daily.
+    schedule:
+        -   cron: '0 13 * * 1'
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        name: Check
+        runs-on: ubuntu-latest
+
+        steps:
+            -   name: Checkout actions
+                uses: actions/checkout@v7
+                with:
+                    sparse-checkout: .github/actions
+
+            # Buffer exposes no token-expiry metadata (the key is opaque and the
+            # auth server has no introspection endpoint). A dead key already gets
+            # reported when a post fails, so this only reminds on a rotation
+            # cadence rather than recording a guessable expiry date.
+            -   name: Check whether rotation is due
+                id: rotation
+                env:
+                    # Set this to the date the key was created or last rotated.
+                    ROTATED_ON: ${{ vars.BUFFER_KEY_ROTATED_ON }}
+                    ROTATE_DAYS: '365'
+                    WARN_DAYS: '30'
+                run: |
+                    [ -n "$ROTATED_ON" ] || { echo "::warning::BUFFER_KEY_ROTATED_ON is not set; skipping the rotation reminder"; exit 0; }
+                    if ! rotated=$(TZ=UTC date -d "$ROTATED_ON" +%s 2>/dev/null); then
+                        echo "::warning::BUFFER_KEY_ROTATED_ON is not a valid date: ${ROTATED_ON}"
+                        exit 0
+                    fi
+
+                    age=$(( ($(date +%s) - rotated) / 86400 ))
+                    if [ "$age" -ge "$ROTATE_DAYS" ]; then
+                        state="is overdue for rotation"
+                    elif [ "$age" -ge "$((ROTATE_DAYS - WARN_DAYS))" ]; then
+                        state="should be rotated soon"
+                    else
+                        exit 0
+                    fi
+
+                    content="The Buffer API key used to post to X ${state}: it was last rotated on ${ROTATED_ON}, ${age} days ago. Rotate it and update BUFFER_KEY_ROTATED_ON and the BUFFER_API_KEY secret."
+                    payload=$(jq -nc --arg content "$content" '{content: $content}')
+                    echo "payload=${payload}" >> "$GITHUB_OUTPUT"
+
+            -   name: Alert admins if rotation is due
+                if: steps.rotation.outputs.payload != ''
+                continue-on-error: true
+                uses: ./.github/actions/send-discord-message
+                with:
+                    webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
+                    payload: ${{ steps.rotation.outputs.payload }}
