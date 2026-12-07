@@ -227,13 +227,26 @@ jobs:
                     payload: ${{ steps.discord-payload.outputs.payload }}
                     file: ${{ steps.image.outputs.path }}
 
-            # Saved even if a network failed, so that a later run cannot repeat the posts that did go out
+            # Saved if any network succeeded, so that a later run cannot repeat that post.  If every network failed,
+            # nothing is saved and a rerun can try again
             -   name: Write the marker
-                if: ${{ inputs.once_per_day && !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
+                id: write-marker
+                if: >-
+                    ${{
+                        inputs.once_per_day
+                        && !cancelled()
+                        && steps.posted.outputs.cache-hit != 'true'
+                        && (
+                            steps.mastodon.outcome == 'success'
+                            || steps.linkedin.outcome == 'success'
+                            || steps.twitter.outcome == 'success'
+                            || steps.discord.outcome == 'success'
+                        )
+                    }}
                 run: date > .social-posted
 
             -   name: Save the marker
-                if: ${{ inputs.once_per_day && !cancelled() && steps.posted.outputs.cache-hit != 'true' }}
+                if: ${{ !cancelled() && steps.write-marker.outcome == 'success' }}
                 uses: actions/cache/save@v6
                 with:
                     path: .social-posted
