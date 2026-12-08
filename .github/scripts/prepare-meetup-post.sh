@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Picks the meetup to announce for a stage and writes the post text to $GITHUB_OUTPUT.
 #
-# STAGE  week (7 days out), day (24 hours out) or now (starting)
+# STAGE  week (7 days out) or day (24 hours out)
 # NOW    optional ISO 8601 time to use instead of the current time
 set -euo pipefail
 
@@ -16,17 +16,11 @@ eastern() {
 
 case $STAGE in
 	week)
-		file=upcoming
 		wanted_date=""
 		[[ $(eastern "$now" %-d) -le 7 ]] || exit 0
 		;;
 	day)
-		file=upcoming
 		wanted_date=$(TZ=America/New_York date -d "$(eastern "$now" %F) 12:00 tomorrow" +%F)
-		;;
-	now)
-		file=all
-		wanted_date=$(eastern "$now" %F)
 		;;
 	*)
 		echo "::error::Unknown stage: $STAGE"
@@ -35,7 +29,7 @@ case $STAGE in
 esac
 
 current_month=$(eastern "$now" %Y-%m)
-meetups=$(jq -c '.[]' "$meetups_dir/$file.json")
+meetups=$(jq -c '.[]' "$meetups_dir/upcoming.json")
 meetup=""
 while IFS= read -r candidate; do
 	[[ -n $candidate ]] || continue
@@ -75,9 +69,6 @@ case $STAGE in
 		;;
 	day)
 		message="Tomorrow at MergePHP: $title with $speaker at $times $link"
-		;;
-	now)
-		message="Starting now: $title with $speaker.  Watch live: $link"
 		;;
 esac
 
