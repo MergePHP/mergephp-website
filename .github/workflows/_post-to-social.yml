@@ -11,10 +11,6 @@ on:
                 description: 'Optional URL of an image hosted on www.mergephp.com; the matching file in public/images is used'
                 required: false
                 type: string
-            post_at:
-                description: 'Optional Eastern time today (HH:MM) to wait for before posting'
-                required: false
-                type: string
         outputs:
             mastodon_outcome:
                 description: 'Outcome of the Mastodon post'
@@ -122,18 +118,6 @@ jobs:
                 with:
                     webhook-url: ${{ secrets.DISCORD_ADMIN_URL }}
                     payload: ${{ steps.notice.outputs.payload }}
-
-            -   name: Wait until the posting time
-                if: ${{ !cancelled() && inputs.post_at != '' }}
-                env:
-                    POST_AT: ${{ inputs.post_at }}
-                # Scheduled runs often start late, so the caller starts early and we sleep here until the posting
-                # time.  If that time has already passed, post right away.
-                run: |
-                    seconds=$(($(TZ=America/New_York date -d "$POST_AT" +%s) - $(date +%s)))
-                    if [ "$seconds" -gt 0 ]; then
-                        sleep "$seconds"
-                    fi
 
             -   name: Send toot to Mastodon
                 id: mastodon

@@ -9,9 +9,6 @@ on:
         # 24 hours out
         - cron: "0 20 * * WED"
           timezone: "America/New_York"
-        # Starting now: 15 minutes early, then the posting workflow waits until 8pm
-        - cron: "45 19 * * THU"
-          timezone: "America/New_York"
 
 permissions:
     contents: read
@@ -21,15 +18,11 @@ jobs:
         name: Build
         runs-on: ubuntu-latest
         env:
-            STAGE: >-
-                ${{ github.event.schedule == '0 20 * * THU' && 'week'
-                || github.event.schedule == '0 20 * * WED' && 'day'
-                || 'now' }}
+            STAGE: ${{ github.event.schedule == '0 20 * * THU' && 'week' || 'day' }}
         outputs:
             meetup-title: ${{ steps.next-meetup.outputs.title }}
             meetup-image: ${{ steps.next-meetup.outputs.image }}
             meetup-message: ${{ steps.next-meetup.outputs.message }}
-            post-at: ${{ github.event.schedule == '45 19 * * THU' && '20:00' || '' }}
         steps:
             -   name: Checkout code
                 uses: actions/checkout@v7
@@ -86,7 +79,6 @@ jobs:
         with:
             message: ${{ needs.build.outputs.meetup-message }}
             image_url: ${{ needs.build.outputs.meetup-image }}
-            post_at: ${{ needs.build.outputs.post-at }}
         secrets: inherit
 
     log-urls:
